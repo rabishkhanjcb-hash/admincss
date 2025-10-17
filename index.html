@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+</head>
+<body>
+    <div class="loader">
+        <div class="spinner"></div>
+        <p>Loading Dashboard...</p>
+    </div>
+
+    <div class="main-container hidden">
+        <div class="background-animation"></div>
+
+        <div class="admin-panel">
+            <div class="panel-header">
+                <h2><i class="fas fa-users-cog"></i> Admin Dashboard</h2>
+                <p>Manage User Accounts</p>
+                <button class="logout-btn" id="logoutBtn"><i class="fas fa-sign-out-alt"></i> Logout</button>
+            </div>
+
+            <div class="search-bar">
+                <input type="text" id="searchInput" placeholder="Search by Mobile No or User ID..." onkeyup="filterUsers()">
+                <button><i class="fas fa-search"></i></button>
+                <span class="input-glow"></span>
+            </div>
+
+            <div class="user-list-container">
+                <div class="user-list-header">
+                    <span>User ID</span>
+                    <span>Mobile No.</span>
+                    <span>Password</span>
+                    <span>Actions</span>
+                </div>
+                <div id="userList" class="user-list">
+                    <div id="loadingMessage" style="text-align: center; padding: 20px; color: #ff69b4;">Fetching data from Firebase...</div>
+                </div>
+            </div>
+
+            <div class="pagination">
+                <button class="page-btn disabled"><i class="fas fa-chevron-left"></i> Previous</button>
+                <span class="page-info">Page 1 of 1</span>
+                <button class="page-btn disabled">Next <i class="fas fa-chevron-right"></i></button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        // ------------------ FIREBASE SETUP ------------------
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+        import { getDatabase, ref, onValue, remove } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+        // 1. Firebase कॉन्फ़िगरेशन (आपके पिछले कोड से लिया गया)
+        const firebaseConfig = {
+            apiKey: "AIzaSyBGzwLIeQsgkoSd8uHunzBoH_osO9Etu1w",
+            authDomain: "tournament-bot-59b94.firebaseapp.com",
+            databaseURL: "https://tournament-bot-59b94-default-rtdb.firebaseio.com",
+            projectId: "tournament-bot-59b94",
+            storageBucket: "tournament-bot-59b94.firebasestorage.app",
+            messagingSenderId: "366077374761",
+            appId: "1:366077374761:web:7118a0b0cd11b472500738",
+            measurementId: "G-43RL6V2LWJ"
+        };
+
+        // 2. Firebase को इनिशियलाइज़ करें
+        const app = initializeApp(firebaseConfig);
+        const db = getDatabase(app);
+        const userListElement = document.getElementById('userList');
+        const loginsRef = ref(db, 'logins'); // आपके लॉगिन पेज से सेव किया गया पाथ
+
+        // ------------------ UTILITY FUNCTIONS ------------------
+        
+        /**
+         * Firebase से यूज़र डेटा प्राप्त करें और डैशबोर्ड में दिखाएं
+         */
+        function loadUsersFromFirebase() {
+            // Real-time listener: जब भी Firebase में डेटा बदलता है, यह फ़ंक्शन चलता है
+            onValue(loginsRef, (snapshot) => {
+                userListElement.innerHTML = ''; // पुराना डेटा साफ करें
+                const data = snapshot.val();
+
+                if (!data) {
+                    userListElement.innerHTML = '<div style="text-align: center; padding: 20px; color: #e0e0e0;">No users found in the database.</div>';
+                    return;
+                }
+
+                // Reverse the order so new users appear at the top
+                const userKeys = Object.keys(data).reverse(); 
+
+                userKeys.forEach((key, index) => {
+                    const user = data[key];
+                    const userCard = document.createElement('div');
+                    userCard.classList.add('user-card');
+                    userCard.setAttribute('data-db-key', key); // Firebase key for delete/edit
+                    userCard.setAttribute('data-userid', `#${(index + 1).toString().padStart(4, '0')}`); // Display ID
+                    userCard.setAttribute('data-full-password', user.password || 'N/A'); // Store full password
+
+                    userCard.innerHTML = `
+                        <div class="user-detail"><span>#${(index + 1).toString().padStart(4, '0')}</span></div>
+                        <div class="user-detail"><span>${user.username || 'N/A'}</span></div>
+                        <div class="user-detail password-field">
+                            <span class="masked-password">********</span>
+                            <i class="fas fa-eye toggle-password" title="Show Password"></i>
+                        </div>
+                        <div class="user-actions">
+                            <button class="action-btn edit-btn" title="Edit User" data-db-key="${key}"><i class="fas fa-edit"></i></button>
+                            <button class="action-btn delete-btn" title="Delete User" data-db-key="${key}"><i class="fas fa-trash-alt"></i></button>
+                        </div>
+                    `;
+                    userListElement.appendChild(userCard);
+                });
+            }, (error) => {
+                console.error("Error reading data from Firebase:", error);
+                userListElement.innerHTML = `<div style="text-align: center; padding: 20px; color: #dc3545;">Error loading users: ${error.message}</div>`;
+            });
+        }
+
+        /**
+         * Firebase से यूज़र को हटाएँ
+         * @param {string} dbKey - The Firebase database key of the user to delete
+         */
+        async function deleteUser(dbKey) {
+            if (!confirm(`Are you sure you want to delete this user (Key: ${dbKey})? This action cannot be undone.`)) {
+                return;
+            }
+
+            try {
+                // Firebase remove operation
+                const userRef = ref(db, `logins/${dbKey}`);
+                await remove(userRef);
+                alert("User deleted successfully!");
+                // onValue listener will automatically update the list
+            } catch (error) {
+                console.error("Error deleting user:", error);
+                alert("Failed to delete user. Please check console.");
+            }
+        }
+        
+        // ------------------ EVENT LISTENERS & UI LOGIC ------------------
+
+        // Global Event Listener for actions (Delete/Toggle Password)
+        userListElement.addEventListener('click', function(event) {
+            const target = event.target.closest('.toggle-password, .delete-btn, .edit-btn');
+            if (!target) return;
+            
+            const userCard = target.closest('.user-card');
+            const dbKey = userCard.dataset.dbKey;
+
+            if (target.classList.contains('toggle-password')) {
+                // Toggle password visibility
+                const icon = target;
+                const passwordSpan = icon.previousElementSibling; 
+                const fullPassword = userCard.dataset.fullPassword;
+
+                if (passwordSpan.classList.contains('masked-password')) {
+                    passwordSpan.textContent = fullPassword;
+                    passwordSpan.classList.remove('masked-password');
+                    icon.classList.remove('fa-eye');
+                    icon.classList.add('fa-eye-slash');
+                    icon.title = "Hide Password";
+                } else {
+                    passwordSpan.textContent = '********';
+                    passwordSpan.classList.add('masked-password');
+                    icon.classList.remove('fa-eye-slash');
+                    icon.classList.add('fa-eye');
+                    icon.title = "Show Password";
+                }
+            } else if (target.classList.contains('delete-btn')) {
+                // Delete user from Firebase
+                deleteUser(dbKey);
+            } else if (target.classList.contains('edit-btn')) {
+                alert(`Editing user (Key: ${dbKey}). Real-time edit functionality would be implemented here.`);
+            }
+        });
+        
+        // Function to filter users (Moved to global scope for HTML event)
+        window.filterUsers = function() {
+            const input = document.getElementById('searchInput');
+            const filter = input.value.toUpperCase();
+            const userCards = userListElement.getElementsByClassName('user-card');
+
+            for (let i = 0; i < userCards.length; i++) {
+                const mobileNoElement = userCards[i].querySelector('.user-detail:nth-child(2) span');
+                const mobileNo = mobileNoElement ? mobileNoElement.textContent || mobileNoElement.innerText : '';
+                const userId = userCards[i].dataset.userid;
+
+                if (mobileNo.toUpperCase().includes(filter) || userId.toUpperCase().includes(filter)) {
+                    userCards[i].style.display = "grid"; 
+                } else {
+                    userCards[i].style.display = "none";
+                }
+            }
+        }
+
+        // --- Initial Load & Animation ---
+        window.addEventListener('load', () => {
+            const loader = document.querySelector('.loader');
+            const mainContainer = document.querySelector('.main-container');
+            
+            // Firebase data load starts here
+            loadUsersFromFirebase();
+
+            // Fade out loader and show main container
+            loader.classList.add('fade-out');
+            setTimeout(() => {
+                loader.style.display = 'none';
+                mainContainer.classList.remove('hidden');
+                mainContainer.classList.add('fade-in');
+            }, 500); 
+        });
+
+        // Logout Button Logic (Simple alert)
+        document.getElementById('logoutBtn').addEventListener('click', () => {
+            alert('Logging out...');
+            // In a real app, you would sign out of Firebase Auth and redirect to the login page.
+            window.location.href = '/login.html'; // Example redirect
+        });
+    </script>
+</body>
+</html>
